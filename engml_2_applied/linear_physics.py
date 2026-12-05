@@ -104,18 +104,34 @@ def polynomial_vandermonde(x: np.ndarray, degree: int) -> np.ndarray:
     return np.column_stack([xv ** k for k in range(degree + 1)])
 
 
-def variance_inflation_factors(X_features: np.ndarray) -> np.ndarray:
+def variance_inflation_factors(X_features: np.ndarray, tol: float = 1e-12) -> np.ndarray:
     """
     Compute the Variance Inflation Factor VIF_j = (R_corr^(-1))_{jj} = 1 / (1 - R_j^2)
     for each standardized feature column j in X_features (excluding any constant intercept column).
+    Returns np.inf for constant or exactly collinear columns (1 - R_j^2 <= tol).
     """
     X_mat = np.asarray(X_features, dtype=float)
+    if X_mat.ndim == 1:
+        X_mat = X_mat[:, None]
+    d = X_mat.shape[1]
     X_c = X_mat - np.mean(X_mat, axis=0)
     std = np.std(X_c, axis=0)
-    X_std = X_c / np.where(std < 1e-15, 1.0, std)
-    corr = (X_std.T @ X_std) / max(1, X_mat.shape[0])
-    inv_corr = np.linalg.pinv(corr)
-    return np.diag(inv_corr)
+    const = std < 1e-15
+    X_std = X_c / np.where(const, 1.0, std)
+    vifs = np.empty(d, dtype=float)
+    for j in range(d):
+        if const[j]:
+            vifs[j] = np.inf
+            continue
+        other = [k for k in range(d) if k != j and not const[k]]
+        if not other:
+            vifs[j] = 1.0
+            continue
+        X_other = X_std[:, other]
+        beta, *_ = np.linalg.lstsq(X_other, X_std[:, j], rcond=None)
+        one_minus_r2 = float(np.mean((X_std[:, j] - X_other @ beta) ** 2))
+        vifs[j] = np.inf if one_minus_r2 <= tol else 1.0 / one_minus_r2
+    return vifs
 
 
 def ridge_gcv_score(X: np.ndarray, y: np.ndarray, lam: float, penalize_intercept: bool = False) -> dict:
@@ -124,16 +140,19 @@ def ridge_gcv_score(X: np.ndarray, y: np.ndarray, lam: float, penalize_intercept
       GCV(lam) = (1 / N) * ||y - y_hat||_2^2 / (1 - df_eff(lam) / N)^2
     where df_eff(lam) = Tr(H_lam) = Tr(X (X^T X + lam * I_reg)^(-1) X^T) is the effective degrees of freedom.
     """
+    if lam < 0.0:
+        raise ValueError("Regularization parameter lam must be non-negative.")
     X_mat = np.asarray(X, dtype=float)
     y_vec = np.asarray(y, dtype=float).ravel()
     N, d = X_mat.shape
     reg = lam * np.eye(d)
     if not penalize_intercept and d > 0:
         reg[0, 0] = 0.0
-    A_inv = np.linalg.inv(X_mat.T @ X_mat + reg)
+    xtx = X_mat.T @ X_mat
+    A_inv = np.linalg.inv(xtx + reg)
     w = A_inv @ (X_mat.T @ y_vec)
     y_hat = X_mat @ w
-    df_eff = float(np.trace(X_mat @ A_inv @ X_mat.T))
+    df_eff = float(np.trace(A_inv @ xtx))
     mse = float(np.mean((y_vec - y_hat) ** 2))
     denom = max(1e-12, (1.0 - df_eff / N) ** 2)
     return {"w": w, "df_eff": df_eff, "mse": mse, "gcv": mse / denom}
@@ -154,6 +173,8 @@ def logistic_regression_newton(
     classifying thermodynamic phase or safety regimes y in {0, 1}:
       min_w  -sum_i [y_i ln p_i + (1 - y_i) ln(1 - p_i)] + (lam / 2) ||w_{1:}||_2^2
     """
+    if lam < 0.0:
+        raise ValueError("Regularization parameter lam must be non-negative.")
     X_mat = np.asarray(X, dtype=float)
     y_vec = np.asarray(y, dtype=float).ravel()
     N, d = X_mat.shape
@@ -347,6 +368,8 @@ def huber_irls_regression(
     Outlier-robust Huber M-estimation via Iteratively Reweighted Least Squares (IRLS)
     with adaptive weighting w_i = min(1, delta / |r_i|).
     """
+    if delta <= 0.0:
+        raise ValueError("Huber threshold delta must be strictly positive.")
     X_mat = np.asarray(X, dtype=float)
     y_vec = np.asarray(y, dtype=float).ravel()
     w = np.linalg.lstsq(X_mat, y_vec, rcond=None)[0]

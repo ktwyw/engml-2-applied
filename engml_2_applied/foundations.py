@@ -28,6 +28,8 @@ def robust_eda_summary(y: np.ndarray, z_threshold: float = 3.5) -> dict:
     """
     Compute classical (mean, sample std) and outlier-resistant (median, IQR, MAD, modified Z-score) statistics.
     Modified Z-score (Iglewicz & Hoaglin, 1993): Z_mod = 0.6745 * |y - median(y)| / MAD.
+    When MAD == 0 (more than half of the entries are identical), the denominator is floored at 1e-15 so
+    any value differing from the median receives a large modified Z-score without dividing by zero.
     """
     arr = np.asarray(y, dtype=float).ravel()
     mean_val = float(np.mean(arr))
@@ -96,7 +98,8 @@ def pitzer_vapor_pressure_reduced(T_r: np.ndarray | float, omega: np.ndarray | f
     where:
       f^(0)(T_r) = 5.92714 - 6.09648 / T_r - 1.28862 * ln(T_r) + 0.169347 * T_r^6
       f^(1)(T_r) = 15.2518 - 15.6875 / T_r - 13.4721 * ln(T_r) + 0.43577 * T_r^6
-    At the critical point T_r = 1.0, f^(0)(1) = 0 and f^(1)(1) = 0, so P_r^sat(1) = 1.0 identically.
+    At the critical point T_r = 1.0, f^(0)(1) and f^(1)(1) vanish to ~1e-5 (rounding of the published
+    coefficients), so P_r^sat(1) = 1.0 to within ~5e-5.
     """
     tr = np.asarray(T_r, dtype=float)
     w = np.asarray(omega, dtype=float)

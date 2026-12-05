@@ -58,6 +58,7 @@ def pls1_nipals(X: np.ndarray, y: np.ndarray, n_components: int = 2) -> dict:
     T = np.zeros((N, n_components), dtype=float)
     q = np.zeros(n_components, dtype=float)
 
+    n_eff = 0
     for a in range(n_components):
         w_a = E.T @ f
         w_norm = np.linalg.norm(w_a)
@@ -66,6 +67,8 @@ def pls1_nipals(X: np.ndarray, y: np.ndarray, n_components: int = 2) -> dict:
         w_a /= w_norm
         t_a = E @ w_a
         t_sq = float(np.dot(t_a, t_a))
+        if t_sq < 1e-15:
+            break
         p_a = (E.T @ t_a) / t_sq
         q_a = float(np.dot(f, t_a)) / t_sq
 
@@ -76,13 +79,18 @@ def pls1_nipals(X: np.ndarray, y: np.ndarray, n_components: int = 2) -> dict:
         P[:, a] = p_a
         T[:, a] = t_a
         q[a] = q_a
+        n_eff = a + 1
 
-    # Regression coefficient vector in original centered space: beta = W (P^T W)^(-1) q
-    R_mat = W @ np.linalg.inv(P.T @ W)
-    beta = R_mat @ q
+    if n_eff == 0:
+        beta = np.zeros(d, dtype=float)
+    else:
+        # Regression coefficient vector in original centered space: beta = W (P^T W)^(-1) q
+        W_eff, P_eff, q_eff = W[:, :n_eff], P[:, :n_eff], q[:n_eff]
+        R_mat = W_eff @ np.linalg.inv(P_eff.T @ W_eff)
+        beta = R_mat @ q_eff
     intercept = y_mean - float(np.dot(x_mean, beta))
     y_pred = X_mat @ beta + intercept
-    return {"coef": beta, "intercept": intercept, "scores": T, "y_pred": y_pred}
+    return {"coef": beta, "intercept": intercept, "scores": T[:, :n_eff], "y_pred": y_pred}
 
 
 def snv_preprocess(X: np.ndarray) -> np.ndarray:

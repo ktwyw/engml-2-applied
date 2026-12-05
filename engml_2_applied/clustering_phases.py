@@ -15,10 +15,14 @@ def kmeans_fit(X: np.ndarray, k: int = 3, max_iter: int = 100, seed: int = 42) -
     centers[0] = X_mat[rng.integers(0, N)]
     for c_idx in range(1, k):
         dist_sq = np.min(np.sum((X_mat[:, None, :] - centers[None, :c_idx, :]) ** 2, axis=-1), axis=1)
-        probs = dist_sq / max(1e-15, float(np.sum(dist_sq)))
-        centers[c_idx] = X_mat[rng.choice(N, p=probs)]
+        total_dist_sq = float(np.sum(dist_sq))
+        if total_dist_sq <= 1e-15:
+            centers[c_idx] = X_mat[rng.integers(0, N)]
+        else:
+            probs = dist_sq / total_dist_sq
+            centers[c_idx] = X_mat[rng.choice(N, p=probs)]
 
-    labels = np.zeros(N, dtype=int)
+    labels = np.full(N, -1, dtype=int)
     for _ in range(max_iter):
         dists = np.sum((X_mat[:, None, :] - centers[None, :, :]) ** 2, axis=-1)
         new_labels = np.argmin(dists, axis=1)
@@ -103,10 +107,7 @@ def gmm_em_fit(X: np.ndarray, k: int = 2, max_iter: int = 80, tol: float = 1e-6,
         weights[j] = max(float(np.mean(mask)), 1.0 / (2.0 * k))
         variances[j] = np.var(X_mat[mask], axis=0) + 1e-3 if np.any(mask) else np.var(X_mat, axis=0) + 1e-3
     weights /= np.sum(weights)
-    resp = np.zeros((N, k), dtype=float)
-    prev_ll = -np.inf
-
-    for _ in range(max_iter):
+    def _e_step() -> tuple[np.ndarray, float]:
         log_prob = np.zeros((N, k), dtype=float)
         for j in range(k):
             var_j = np.maximum(variances[j], 1e-9)
@@ -116,17 +117,30 @@ def gmm_em_fit(X: np.ndarray, k: int = 2, max_iter: int = 80, tol: float = 1e-6,
         max_lp = np.max(log_prob, axis=1, keepdims=True)
         exp_lp = np.exp(log_prob - max_lp)
         sum_exp = np.sum(exp_lp, axis=1, keepdims=True)
-        resp = exp_lp / np.maximum(sum_exp, 1e-15)
-        ll = float(np.sum(max_lp.ravel() + np.log(np.maximum(sum_exp.ravel(), 1e-15))))
+        r = exp_lp / np.maximum(sum_exp, 1e-15)
+        log_lik = float(np.sum(max_lp.ravel() + np.log(np.maximum(sum_exp.ravel(), 1e-15))))
+        return r, log_lik
+
+    resp = np.zeros((N, k), dtype=float)
+    prev_ll = -np.inf
+    converged = False
+
+    for _ in range(max_iter):
+        resp, ll = _e_step()
         if abs(ll - prev_ll) < tol:
+            prev_ll = ll
+            converged = True
             break
         prev_ll = ll
 
         nk = np.sum(resp, axis=0) + 1e-12
-        weights = nk / N
+        weights = nk / np.sum(nk)
         for j in range(k):
             means[j] = (resp[:, j] @ X_mat) / nk[j]
             variances[j] = (resp[:, j] @ ((X_mat - means[j]) ** 2)) / nk[j] + 1e-6
+
+    if not converged:
+        resp, prev_ll = _e_step()
 
     return {
         "means": means,

@@ -103,6 +103,8 @@ class GradientBoostingRegressor:
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         """Predict at the given inputs."""
+        if not self.trees_:
+            raise RuntimeError("GradientBoostingRegressor must be fitted first.")
         X_arr = np.asarray(X, dtype=float)
         if X_arr.ndim == 1:
             X_arr = X_arr[:, None]
@@ -138,11 +140,16 @@ def prefix_sum_best_split_1d(x: np.ndarray, y: np.ndarray) -> dict:
         if gain > best_gain:
             best_gain = gain
             best_th = 0.5 * float(xs[i - 1] + xs[i])
-    return {"threshold": best_th, "sse_reduction": max(0.0, best_gain), "sse_after": max(0.0, sst - best_gain)}
+    sse_reduction = max(0.0, best_gain)
+    return {"threshold": best_th, "sse_reduction": sse_reduction, "sse_after": max(0.0, sst - sse_reduction)}
 
 
 class RandomForestRegressor:
-    """Bootstrap-Aggregated (Bagged) ensemble of CART DecisionTreeRegressors with permutation importance."""
+    """Bootstrap-Aggregated (Bagged) ensemble of CART DecisionTreeRegressors with permutation importance.
+
+    Uses full-feature splits on bootstrap resamples (pure bagging); Breiman's full random forest
+    further subsamples candidate features at each split to reduce inter-tree correlation rho.
+    """
 
     def __init__(self, n_estimators: int = 20, max_depth: int = 4, min_samples_split: int = 3, seed: int = 42) -> None:
         self.n_estimators = n_estimators
@@ -170,6 +177,8 @@ class RandomForestRegressor:
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         """Predict at the given inputs."""
+        if not self.trees_:
+            raise RuntimeError("RandomForestRegressor must be fitted first.")
         X_arr = np.asarray(X, dtype=float)
         if X_arr.ndim == 1:
             X_arr = X_arr[:, None]
@@ -232,6 +241,8 @@ class HuberGradientBoostingRegressor:
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         """Predict at the given inputs."""
+        if not self.trees_:
+            raise RuntimeError("HuberGradientBoostingRegressor must be fitted first.")
         X_arr = np.asarray(X, dtype=float)
         if X_arr.ndim == 1:
             X_arr = X_arr[:, None]

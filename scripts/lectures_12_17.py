@@ -354,7 +354,7 @@ assert cc_res["best_depth"] == 1''',
             r'''Follow the test error and the spread between the trees as the number of trees grows.''',
         ],
         "theory_md": r'''## 1. Principles and governing equations
-Let $\{\hat{T}_b(\mathbf{x})\}_{b=1}^B$ be $B$ regression trees trained on independent **bootstrap resamples** $\mathcal{D}_b^*$ of size $N$ drawn with replacement from $\mathcal{D}$. The **random forest / bagged estimator (Breiman, 2001)** averages the $B$ trees:
+Let $\{\hat{T}_b(\mathbf{x})\}_{b=1}^B$ be $B$ regression trees trained on independent **bootstrap resamples** $\mathcal{D}_b^*$ of size $N$ drawn with replacement from $\mathcal{D}$. The **bagged / random-forest estimator (Breiman, 1996, 2001)** averages the $B$ trees (our compact `RandomForestRegressor` uses pure bagging with all $d$ features at each split; a full random forest additionally subsamples candidate features at each split to further reduce the pairwise correlation $\rho$):
 $$\hat{f}_{\mathrm{RF}}(\mathbf{x}) = \frac{1}{B}\sum_{b=1}^B \hat{T}_b(\mathbf{x}) \tag{1.1}$$
 If each tree has variance $\mathrm{Var}(\hat{T}_b(\mathbf{x})) = \sigma^2$ and pairwise correlation $\mathrm{Corr}(\hat{T}_b(\mathbf{x}), \hat{T}_{b'}(\mathbf{x})) = \rho \in [0, 1]$, the covariance matrix $\boldsymbol{\Sigma} \in \mathbb{R}^{B \times B}$ has diagonal entries $\sigma^2$ and off-diagonal entries $\rho\sigma^2$, yielding the **ensemble variance-reduction law**:
 $$\mathrm{Var}\!\left(\hat{f}_{\mathrm{RF}}(\mathbf{x})\right) = \frac{1}{B^2}\mathbf{1}_B^\top \boldsymbol{\Sigma}\mathbf{1}_B = \rho\sigma^2 + \frac{1 - \rho}{B}\sigma^2 \le \sigma^2 \tag{1.2}$$
@@ -450,7 +450,7 @@ emp_oob = float(np.mean(oob_fracs))
 print(f"Exact finite-N OOB probability (1 - 1/N)^N = {exact_prob_oob:.6f} | 1/e = {np.exp(-1.0):.6f} | 500-trial Empirical = {emp_oob:.6f}")
 assert abs(emp_oob - exact_prob_oob) < 0.01''',
         "ex1_exp": r'''Roughly $36.8\%$ of the training data is left out of each bootstrap tree, providing a built-in Out-of-Bag cross-validation set without needing a separate validation split.''',
-        "ex2_prompt": r'''Audit the **collinear descriptor dilution effect** on permutation feature importance: append a near-duplicate copy of Temperature $x_4 = x_0 + \mathcal{N}(0, 0.01^2)$ to `X_tr` and `X_te`, refit the random forest, and show that splitting the physical signal across two redundant collinear temperature columns dilutes the individual permutation importance of $x_0$.''',
+        "ex2_prompt": r'''Audit the **collinear descriptor dilution effect** on permutation feature importance: append a near-duplicate copy of Temperature $x_4 = x_0 + \mathcal{N}(0, 0.15^2)$ to `X_tr` and `X_te`, refit the random forest, and show that splitting the physical signal across two redundant collinear temperature columns dilutes the individual permutation importance of $x_0$.''',
         "ex2_code": r'''heading("Exercise 2: Collinear Feature Importance Dilution Audit")
 X_tr_col = np.column_stack([X_tr, X_tr[:, 0] + rng.normal(0.0, 0.15, size=N)])
 X_te_col = np.column_stack([X_te, X_te[:, 0] + rng.normal(0.0, 0.15, size=120)])

@@ -230,6 +230,69 @@ class TreesPINNsSINDyAndUncertaintyTest(unittest.TestCase):
         for sec, name, _ref, val, exp, ok in results:
             self.assertTrue(ok, f"Failed validation check: {sec} | {name} ({val} != {exp})")
 
+    def test_19_edge_case_guards(self):
+        # PLS1 early termination on rank-1 X must not crash with LinAlgError:
+        x_r1 = np.outer(np.arange(1.0, 11.0), np.array([1.0, 2.0, 3.0]))
+        y_r1 = 2.0 * np.arange(1.0, 11.0)
+        pls_r1 = dim_reduction.pls1_nipals(x_r1, y_r1, n_components=3)
+        np.testing.assert_allclose(pls_r1["y_pred"], y_r1, atol=1e-10)
+
+        # K-means k=1 computes exact sample mean; duplicate points do not crash k-means++:
+        X_k1 = np.array([[0.0, 0.0], [2.0, 2.0], [4.0, 4.0]])
+        np.testing.assert_allclose(clustering_phases.kmeans_fit(X_k1, k=1, seed=0)["centers"][0], [2.0, 2.0], atol=1e-14)
+        X_dup = np.array([[1.0, 1.0], [1.0, 1.0], [2.0, 2.0]])
+        self.assertEqual(len(clustering_phases.kmeans_fit(X_dup, k=3, seed=0)["labels"]), 3)
+
+        # GMM max_iter=1 returns responsibilities and log_likelihood matching the returned parameters:
+        rng = np.random.default_rng(0)
+        X_g = np.vstack([rng.normal(-2.0, 0.5, (20, 2)), rng.normal(2.0, 0.5, (20, 2))])
+        g1 = clustering_phases.gmm_em_fit(X_g, k=2, max_iter=1, seed=0)
+        lp = np.zeros((40, 2))
+        for j in range(2):
+            vj = np.maximum(g1["variances"][j], 1e-9)
+            lp[:, j] = np.log(max(g1["weights"][j], 1e-15)) - 0.5 * (
+                np.sum(np.log(2.0 * np.pi * vj)) + np.sum(((X_g - g1["means"][j]) ** 2) / vj, axis=1)
+            )
+        ml = np.max(lp, axis=1, keepdims=True)
+        ll_check = float(np.sum(ml.ravel() + np.log(np.sum(np.exp(lp - ml), axis=1))))
+        self.assertAlmostEqual(g1["log_likelihood"], ll_check, places=10)
+        self.assertAlmostEqual(float(np.sum(g1["weights"])), 1.0, places=14)
+
+        # prefix_sum_best_split_1d on constant x preserves sst:
+        y_c = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+        sp = trees_ensembles.prefix_sum_best_split_1d(np.ones(5), y_c)
+        self.assertEqual(sp["sse_reduction"], 0.0)
+        self.assertAlmostEqual(sp["sse_after"], 10.0, places=14)
+
+        # Unfitted ensemble predict raises RuntimeError:
+        for cls in (
+            trees_ensembles.RandomForestRegressor,
+            trees_ensembles.GradientBoostingRegressor,
+            trees_ensembles.HuberGradientBoostingRegressor,
+        ):
+            with self.assertRaises(RuntimeError):
+                cls().predict(np.array([[1.0]]))
+
+        # Split conformal finite-sample guarantee (alpha < 1/(n+1) -> inf) and empty-set guard:
+        cp_inf = uncertainty.split_conformal_interval(np.arange(5.0), np.zeros(5), np.array([0.0]), alpha=0.05)
+        self.assertTrue(math.isinf(cp_inf["q_hat"]))
+        with self.assertRaises(ValueError):
+            uncertainty.split_conformal_interval(np.array([]), np.array([]), np.array([0.0]), alpha=0.10)
+
+        # Shared Vol I guards (exact collinear VIF -> inf, negative lam/delta -> ValueError, self-loop -> ValueError):
+        t = np.linspace(0.0, 2.0 * math.pi, 40, endpoint=False)
+        vifs = linear_physics.variance_inflation_factors(np.column_stack([np.sin(t), 2.0 * np.sin(t), np.cos(t)]))
+        self.assertTrue(math.isinf(vifs[0]) and math.isinf(vifs[1]))
+        self.assertAlmostEqual(float(vifs[2]), 1.0, places=12)
+        with self.assertRaises(ValueError):
+            linear_physics.huber_irls_regression(np.ones((5, 1)), np.arange(5.0), delta=-1.0)
+        with self.assertRaises(ValueError):
+            linear_physics.ridge_gcv_score(np.column_stack([np.ones(5), np.arange(5.0)]), np.arange(5.0), lam=-1.0)
+        with self.assertRaises(ValueError):
+            linear_physics.logistic_regression_newton(np.column_stack([np.ones(4), [-2, -1, 1, 2]]), np.array([0, 0, 1, 1]), lam=-1.0)
+        with self.assertRaises(ValueError):
+            descriptors.graph_topological_descriptors(np.array([[1.0, 1.0], [1.0, 0.0]]))
+
 
 if __name__ == "__main__":
     unittest.main()
