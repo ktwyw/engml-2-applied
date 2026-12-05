@@ -18,9 +18,11 @@ def split_conformal_interval(
     ypc = np.asarray(y_pred_calib, dtype=float).ravel()
     ypt = np.asarray(y_pred_test, dtype=float).ravel()
     n = len(yc)
+    if n == 0:
+        raise ValueError("Calibration set y_calib must be non-empty.")
     residuals = np.sort(np.abs(yc - ypc))
-    k_idx = min(n - 1, max(0, int(np.ceil((n + 1) * (1.0 - alpha))) - 1))
-    q_hat = float(residuals[k_idx])
+    k_rank = int(np.ceil((n + 1) * (1.0 - alpha)))
+    q_hat = np.inf if k_rank > n else float(residuals[max(0, k_rank - 1)])
     return {
         "q_hat": q_hat,
         "lower": ypt - q_hat,

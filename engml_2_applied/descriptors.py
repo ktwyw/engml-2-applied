@@ -30,8 +30,8 @@ def shortest_path_distances(A: np.ndarray) -> np.ndarray:
     adj = np.asarray(A, dtype=float)
     n = adj.shape[0]
     D = np.full((n, n), np.inf, dtype=float)
-    np.fill_diagonal(D, 0.0)
     D[adj > 0.0] = 1.0
+    np.fill_diagonal(D, 0.0)
     for k in range(n):
         D = np.minimum(D, D[:, [k]] + D[[k], :])
     return D
@@ -44,14 +44,17 @@ def graph_topological_descriptors(A: np.ndarray) -> dict:
       - First Zagreb index M1 = sum_i deg(i)^2
       - Second Zagreb index M2 = sum_{(i,j) in E} deg(i)*deg(j)
       - Randic connectivity index chi = sum_{(i,j) in E} 1 / sqrt(deg(i)*deg(j))
-      - Graph Laplacian spectral gap (Fiedler eigenvalue lambda_2 of L = D_deg - A)
+      - Graph Laplacian spectral gap (Fiedler eigenvalue lambda_2 of L = D_deg - A_bin)
     """
     adj = np.asarray(A, dtype=float)
     if adj.ndim != 2 or adj.shape[0] != adj.shape[1] or not np.allclose(adj, adj.T):
         raise ValueError("Adjacency matrix A must be symmetric square.")
+    if np.any(np.diag(adj) != 0.0):
+        raise ValueError("Adjacency matrix A must have zero diagonal (no self-loops).")
     n = adj.shape[0]
-    deg = np.sum(adj > 0.0, axis=1).astype(float)
-    D_sp = shortest_path_distances(adj)
+    adj_bin = (adj > 0.0).astype(float)
+    deg = np.sum(adj_bin, axis=1)
+    D_sp = shortest_path_distances(adj_bin)
     wiener = 0.5 * float(np.sum(D_sp))
     m1 = float(np.sum(deg ** 2))
 
@@ -59,12 +62,12 @@ def graph_topological_descriptors(A: np.ndarray) -> dict:
     randic = 0.0
     for i in range(n):
         for j in range(i + 1, n):
-            if adj[i, j] > 0.0:
+            if adj_bin[i, j] > 0.0:
                 m2 += deg[i] * deg[j]
                 if deg[i] > 0 and deg[j] > 0:
                     randic += 1.0 / np.sqrt(deg[i] * deg[j])
 
-    L = np.diag(deg) - adj
+    L = np.diag(deg) - adj_bin
     eigs = np.linalg.eigvalsh(L)
     fiedler = float(eigs[1]) if n >= 2 else 0.0
     return {
